@@ -1,6 +1,12 @@
 #include "scalatrix/c_api.h"
 #include "scalatrix/mos.hpp"
 #include "scalatrix/scale.hpp"
+#include "scalatrix/pattern.hpp"
+#include "scalatrix/edo.hpp"
+
+#include <cstring>
+#include <string>
+#include <vector>
 
 using namespace scalatrix;
 
@@ -156,4 +162,195 @@ int scalatrix_scale_get_node(
     out->tuning_coord  = {n.tuning_coord.x, n.tuning_coord.y};
     out->pitch         = n.pitch;
     return 0;
+}
+
+
+/* ── The three levels ──────────────────────────────────────────────── */
+
+static Strip from_c(scalatrix_strip s) {
+    Strip out;
+    out.A = AffineTransform(s.a, s.b, s.c, s.d, s.tx, s.ty);
+    return out;
+}
+static scalatrix_strip to_c(const Strip& s) {
+    return {s.A.a, s.A.b, s.A.c, s.A.d, s.A.tx, s.A.ty};
+}
+static Address from_c(scalatrix_address a) {
+    Address out;
+    out.equave = a.equave;
+    out.period = a.period;
+    out.degree = a.degree;
+    out.alter = a.alter;
+    out.ups = a.ups;
+    out.inScale = a.in_scale != 0;
+    return out;
+}
+static scalatrix_address to_c(const Address& a) {
+    return {a.equave, a.period, a.degree, a.alter, a.ups, a.inScale ? 1 : 0};
+}
+static Pattern from_c(scalatrix_pattern p) {
+    // Through make(), so a struct filled by hand cannot divide by zero.
+    return Pattern::make(p.a < 1 ? 1 : p.a, p.b < 1 ? 1 : p.b, p.mode, p.periods < 1 ? 1 : p.periods,
+                         p.division < 1 ? 1 : p.division, p.shift, p.large_is_a != 0);
+}
+static scalatrix_pattern to_c(const Pattern& p) {
+    return {p.a, p.b, p.periods, p.mode, p.division, p.shift, p.largeIsA ? 1 : 0, p.ga, p.gb};
+}
+static Tuning from_c(scalatrix_tuning t) { return Tuning{t.equave, t.generator}; }
+static scalatrix_edo_mos to_c(const EdoMos& e) {
+    return {e.valid ? 1 : 0, e.N, e.nL, e.ns, e.L, e.s, static_cast<int>(e.kind), e.depth,
+            to_c(e.pattern), e.periodSteps, e.generatorSteps};
+}
+static EdoMos from_c(scalatrix_edo_mos e) {
+    // Built again from its numbers: every derived member is the library's.
+    if (!e.valid)
+        return EdoMos{};
+    return EdoMos::make(e.N, e.nL, e.ns, e.L, e.s, e.pattern.mode);
+}
+template <typename T, typename C, typename F>
+static int copy_out(const std::vector<T>& from, C* out, int capacity, F convert) {
+    const int n = static_cast<int>(from.size());
+    if (out != nullptr)
+        for (int i = 0; i < n && i < capacity; ++i)
+            out[i] = convert(from[static_cast<size_t>(i)]);
+    return n;
+}
+
+int scalatrix_strip_contains(scalatrix_strip s, scalatrix_vec2i v) { return from_c(s).contains(from_c(v)) ? 1 : 0; }
+double scalatrix_strip_pitch(scalatrix_strip s, scalatrix_vec2i v) { return from_c(s).pitch(from_c(v)); }
+void scalatrix_strip_steps(scalatrix_strip s, scalatrix_vec2i* first, scalatrix_vec2i* second) {
+    const auto steps = from_c(s).steps();
+    if (first != nullptr) *first = to_c(steps.first);
+    if (second != nullptr) *second = to_c(steps.second);
+}
+int scalatrix_strip_walk(scalatrix_strip s, int n, int root, scalatrix_vec2i* out, int capacity) {
+    return copy_out(from_c(s).walk(n, root), out, capacity, [](Vector2i v) { return to_c(v); });
+}
+scalatrix_scale_t* scalatrix_strip_scale(scalatrix_strip s, double base_freq, int n, int root) {
+    return reinterpret_cast<scalatrix_scale_t*>(new Scale(from_c(s).scale(base_freq, n, root)));
+}
+
+scalatrix_pattern scalatrix_pattern_make(
+    int a, int b, int mode, int periods, int division, int shift, int large_is_a)
+{
+    if (a < 1) a = 1;
+    if (b < 1) b = 1;
+    if (periods < 1) periods = 1;
+    if (division < 1) division = 1;
+    return to_c(Pattern::make(a, b, mode, periods, division, shift, large_is_a != 0));
+}
+scalatrix_pattern scalatrix_pattern_from_generator(double g, int depth, int mode, int periods) {
+    return to_c(Pattern::fromGenerator(g, depth, mode, periods < 1 ? 1 : periods));
+}
+scalatrix_pattern scalatrix_pattern_from_mos(const scalatrix_mos_t* mos) {
+    return to_c(Pattern::fromMOS(*MOS_PTR(mos)));
+}
+
+int scalatrix_pattern_neutral_mode(scalatrix_pattern p) { return from_c(p).neutralMode(); }
+scalatrix_vec2i scalatrix_pattern_scale_generator(scalatrix_pattern p) { return to_c(from_c(p).scaleGenerator()); }
+scalatrix_vec2i scalatrix_pattern_equave(scalatrix_pattern p) { return to_c(from_c(p).equave()); }
+scalatrix_vec2i scalatrix_pattern_large_step(scalatrix_pattern p) { return to_c(from_c(p).largeStep()); }
+scalatrix_vec2i scalatrix_pattern_small_step(scalatrix_pattern p) { return to_c(from_c(p).smallStep()); }
+scalatrix_vec2i scalatrix_pattern_chroma(scalatrix_pattern p) { return to_c(from_c(p).chroma()); }
+
+int scalatrix_pattern_on_scale_lattice(scalatrix_pattern p, scalatrix_vec2i node) {
+    return from_c(p).onScaleLattice(from_c(node)) ? 1 : 0;
+}
+int scalatrix_pattern_in_scale(scalatrix_pattern p, scalatrix_vec2i node) {
+    return from_c(p).inScale(from_c(node)) ? 1 : 0;
+}
+scalatrix_vec2i scalatrix_pattern_to_steps(scalatrix_pattern p, scalatrix_vec2i node) {
+    return to_c(from_c(p).toSteps(from_c(node)));
+}
+scalatrix_vec2i scalatrix_pattern_to_scale_lattice(scalatrix_pattern p, scalatrix_vec2i node) {
+    return to_c(from_c(p).toScaleLattice(from_c(node)));
+}
+scalatrix_address scalatrix_pattern_address(scalatrix_pattern p, scalatrix_vec2i node) {
+    return to_c(from_c(p).address(from_c(node)));
+}
+scalatrix_vec2i scalatrix_pattern_from_steps(scalatrix_pattern p, scalatrix_vec2i steps) {
+    return to_c(from_c(p).fromSteps(from_c(steps)));
+}
+scalatrix_vec2i scalatrix_pattern_node(scalatrix_pattern p, scalatrix_address address) {
+    return to_c(from_c(p).node(from_c(address)));
+}
+scalatrix_strip scalatrix_pattern_strip(scalatrix_pattern p, scalatrix_tuning tuning) {
+    return to_c(from_c(p).strip(from_c(tuning)));
+}
+scalatrix_strip scalatrix_pattern_strip_of(scalatrix_pattern p, scalatrix_tuning tuning, int classes, int below) {
+    return to_c(from_c(p).strip(from_c(tuning), classes < 1 ? 1 : classes, below));
+}
+
+scalatrix_edo_mos scalatrix_edo_mos_make(int N, int nL, int ns, int L, int s, int mode) {
+    return to_c(EdoMos::make(N, nL, ns, L, s, mode));
+}
+scalatrix_tuning scalatrix_edo_mos_tuning(scalatrix_edo_mos e, double equave) {
+    const EdoMos m = from_c(e);
+    if (!m.valid) return {equave, 0.5};
+    const Tuning t = m.tuning(equave);
+    return {t.equave, t.generator};
+}
+int scalatrix_edo_mos_pitch(scalatrix_edo_mos e, scalatrix_vec2i node) {
+    const EdoMos m = from_c(e);
+    return m.valid ? m.pitch(from_c(node)) : 0;
+}
+int scalatrix_edo_mos_pitch_class(scalatrix_edo_mos e, scalatrix_vec2i node) {
+    const EdoMos m = from_c(e);
+    return m.valid ? m.pitchClass(from_c(node)) : 0;
+}
+scalatrix_vec2i scalatrix_edo_mos_comma(scalatrix_edo_mos e) {
+    const EdoMos m = from_c(e);
+    return m.valid ? to_c(m.comma()) : scalatrix_vec2i{0, 0};
+}
+scalatrix_vec2i scalatrix_edo_mos_up(scalatrix_edo_mos e) {
+    const EdoMos m = from_c(e);
+    return m.valid ? to_c(m.up()) : scalatrix_vec2i{0, 0};
+}
+scalatrix_address scalatrix_edo_mos_address(scalatrix_edo_mos e, scalatrix_vec2i node) {
+    const EdoMos m = from_c(e);
+    return m.valid ? to_c(m.address(from_c(node))) : scalatrix_address{0, 0, 0, 0, 0, 0};
+}
+int scalatrix_edo_mos_spellings(scalatrix_edo_mos e, scalatrix_vec2i node, scalatrix_address* out, int capacity) {
+    const EdoMos m = from_c(e);
+    if (!m.valid) return 0;
+    return copy_out(m.spellings(from_c(node)), out, capacity, [](const Address& a) { return to_c(a); });
+}
+scalatrix_vec2i scalatrix_edo_mos_node(scalatrix_edo_mos e, scalatrix_address address) {
+    const EdoMos m = from_c(e);
+    return m.valid ? to_c(m.node(from_c(address))) : scalatrix_vec2i{0, 0};
+}
+int scalatrix_edo_mos_label(scalatrix_edo_mos e, scalatrix_address address, int letters, char* out, int capacity) {
+    const EdoMos m = from_c(e);
+    const std::string label = m.valid ? m.label(from_c(address), letters != 0) : std::string();
+    if (out != nullptr && capacity > 0) {
+        size_t n = label.size() < static_cast<size_t>(capacity - 1) ? label.size() : static_cast<size_t>(capacity - 1);
+        // Not inside a character: UTF-8 continuation bytes are 10xxxxxx.
+        while (n > 0 && n < label.size() && (static_cast<unsigned char>(label[n]) & 0xC0) == 0x80)
+            --n;
+        std::memcpy(out, label.data(), n);
+        out[n] = 0;
+    }
+    return static_cast<int>(label.size());
+}
+scalatrix_group scalatrix_edo_mos_group(scalatrix_edo_mos e, int pitch_class) {
+    const EdoMos m = from_c(e);
+    if (!m.valid) return {0, 0, 0};
+    const Group g = m.group(pitch_class);
+    return {static_cast<int>(g.kind), g.offset, g.size};
+}
+int scalatrix_edo_mos_scale_pitches(scalatrix_edo_mos e, int* out, int capacity) {
+    const EdoMos m = from_c(e);
+    if (!m.valid) return 0;
+    return copy_out(m.scalePitches(), out, capacity, [](int v) { return v; });
+}
+scalatrix_strip scalatrix_edo_mos_full_strip(scalatrix_edo_mos e, int below, double equave) {
+    const EdoMos m = from_c(e);
+    return m.valid ? to_c(m.fullStrip(below, equave)) : scalatrix_strip{1, 0, 0, 1, 0, 0};
+}
+
+int scalatrix_mos_in_edo(int N, int max_notes, int max_depth, scalatrix_edo_mos* out, int capacity) {
+    return copy_out(mosInEdo(N, max_notes, max_depth), out, capacity, [](const EdoMos& e) { return to_c(e); });
+}
+int scalatrix_edos_for_mos(int nL, int ns, int min_edo, int max_edo, int max_depth, scalatrix_edo_mos* out, int capacity) {
+    return copy_out(edosForMos(nL, ns, min_edo, max_edo, max_depth), out, capacity, [](const EdoMos& e) { return to_c(e); });
 }

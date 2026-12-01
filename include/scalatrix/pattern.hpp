@@ -35,6 +35,9 @@ struct Strip {
     // the strip is r, s or r + s.
     std::pair<Vector2i, Vector2i> steps() const;
     // The N nodes around the origin, in pitch order; the origin is at root.
+    // root is brought into 0 … N-1 and N to at most kMaxWalk. Nothing for
+    // N < 1 or a band no walk can follow (not finite, or of no width).
+    static constexpr int kMaxWalk = 1 << 20;
     std::vector<Vector2i> walk(int N, int root) const;
     Scale scale(double base_freq, int N, int root) const;
 };
@@ -79,12 +82,14 @@ struct Pattern {
     bool largeIsA = true;  // which axis carries the large step
     int ga = 1, gb = 0;    // the scale generator: ga a-steps and gb b-steps
 
-    // a and b need not be coprime: their gcd goes into periods.
+    // a and b need not be coprime: their gcd goes into periods. Each of a,
+    // b, periods and division is brought into 1 … kMaxCount.
+    static constexpr int kMaxCount = 1 << 15;
     static Pattern make(int a, int b, int mode = 0, int periods = 1,
                         int division = 1, int shift = 0, bool largeIsA = true);
     // The MOS the generator g (fraction of the period, of the scale
     // generator) has at this depth of the Stern-Brocot tree. Same walk as
-    // MOS::fromG.
+    // MOS::fromG, which stops here once the scale has kMaxCount notes.
     static Pattern fromGenerator(double g, int depth, int mode = 0, int periods = 1);
     static Pattern fromMOS(const MOS& mos);
 
@@ -102,7 +107,9 @@ struct Pattern {
     Vector2i chroma() const;   // large step minus small step: one sharp
 
     // A node of the scale's own lattice has a generator count divisible
-    // by division. Only those have step coordinates and an address here.
+    // by division. Only those have step coordinates and an address of
+    // their own; a node between two rows answers toSteps, toScaleLattice
+    // and address as the row below it.
     bool onScaleLattice(Vector2i node) const;
     bool inScale(Vector2i node) const;
     // Step coordinates: (a-steps, b-steps) from the root, as MOS uses.
