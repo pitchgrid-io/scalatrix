@@ -13,6 +13,8 @@ fn main() {
         "lattice.cpp",
         "params.cpp",
         "mos.cpp",
+        "pattern.cpp",
+        "edo.cpp",
         "pitchset.cpp",
         "linear_solver.cpp",
         "label_calculator.cpp",

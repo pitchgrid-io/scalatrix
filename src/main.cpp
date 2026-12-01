@@ -1,7 +1,7 @@
 #include <scalatrix.hpp>
 using namespace scalatrix;
 
-#ifdef EMSCRIPTEN
+#if defined(EMSCRIPTEN) || defined(__EMSCRIPTEN__)   // Emscripten 7.0.0 defines only the second
 #include <emscripten/bind.h>
 
 EMSCRIPTEN_BINDINGS(scalatrix) {
@@ -150,6 +150,121 @@ EMSCRIPTEN_BINDINGS(scalatrix) {
     emscripten::function("generateHarmonicSeriesPitchSet", &scalatrix::generateHarmonicSeriesPitchSet);
     emscripten::function("generateETPitchSet", &scalatrix::generateETPitchSet);
     emscripten::function("generateJIPitchSet", &scalatrix::generateJIPitchSet);
+
+    // pattern.hpp, edo.hpp: the three levels. embind has no default
+    // arguments: every argument is given.
+
+    emscripten::register_vector<Vector2i>("VectorVector2i");
+    emscripten::register_vector<int>("VectorInt");
+
+    emscripten::value_object<Address>("Address")
+        .field("equave", &Address::equave)
+        .field("period", &Address::period)
+        .field("degree", &Address::degree)
+        .field("alter", &Address::alter)
+        .field("ups", &Address::ups)
+        .field("inScale", &Address::inScale);
+    emscripten::register_vector<Address>("VectorAddress");
+
+    emscripten::value_object<Tuning>("Tuning")
+        .field("equave", &Tuning::equave)
+        .field("generator", &Tuning::generator);
+
+    emscripten::class_<Strip>("Strip")
+        .constructor<>()
+        .property("A", &Strip::A)
+        .function("contains", &Strip::contains)
+        .function("pitch", &Strip::pitch)
+        // The two step vectors, as a vector of two.
+        .function("steps", emscripten::optional_override([](const Strip& s) {
+            const auto steps = s.steps();
+            return std::vector<Vector2i>{steps.first, steps.second};
+        }))
+        .function("walk", &Strip::walk)
+        .function("scale", &Strip::scale);
+
+    emscripten::class_<Pattern>("Pattern")
+        .constructor<>()
+        .class_function("make", &Pattern::make)
+        .class_function("fromGenerator", &Pattern::fromGenerator)
+        .class_function("fromMOS", &Pattern::fromMOS)
+        .property("a", &Pattern::a)
+        .property("b", &Pattern::b)
+        .property("periods", &Pattern::periods)
+        .property("mode", &Pattern::mode)
+        .property("division", &Pattern::division)
+        .property("shift", &Pattern::shift)
+        .property("largeIsA", &Pattern::largeIsA)
+        .property("ga", &Pattern::ga)
+        .property("gb", &Pattern::gb)
+        .function("notesPerPeriod", &Pattern::notesPerPeriod)
+        .function("notesPerEquave", &Pattern::notesPerEquave)
+        .function("neutralMode", &Pattern::neutralMode)
+        .function("generator", &Pattern::generator)
+        .function("period", &Pattern::period)
+        .function("equave", &Pattern::equave)
+        .function("scaleGenerator", &Pattern::scaleGenerator)
+        .function("largeStep", &Pattern::largeStep)
+        .function("smallStep", &Pattern::smallStep)
+        .function("chroma", &Pattern::chroma)
+        .function("onScaleLattice", &Pattern::onScaleLattice)
+        .function("inScale", &Pattern::inScale)
+        .function("toSteps", &Pattern::toSteps)
+        .function("fromSteps", &Pattern::fromSteps)
+        .function("toScaleLattice", &Pattern::toScaleLattice)
+        .function("address", &Pattern::address)
+        .function("node", &Pattern::node)
+        .function("strip", emscripten::select_overload<Strip(const Tuning&) const>(&Pattern::strip))
+        .function("stripOf", emscripten::select_overload<Strip(const Tuning&, int, int) const>(&Pattern::strip));
+
+    emscripten::enum_<Group::Kind>("GroupKind")
+        .value("OnScale", Group::OnScale)
+        .value("InLarge", Group::InLarge)
+        .value("InSmall", Group::InSmall);
+    emscripten::value_object<Group>("Group")
+        .field("kind", &Group::kind)
+        .field("offset", &Group::offset)
+        .field("size", &Group::size);
+
+    emscripten::enum_<EdoMos::Kind>("EdoMosKind")
+        .value("Regular", EdoMos::Regular)
+        .value("Equalized", EdoMos::Equalized)
+        .value("Collapsed", EdoMos::Collapsed);
+    emscripten::class_<EdoMos>("EdoMos")
+        .constructor<>()
+        .class_function("make", &EdoMos::make)
+        .property("valid", &EdoMos::valid)
+        .property("N", &EdoMos::N)
+        .property("nL", &EdoMos::nL)
+        .property("ns", &EdoMos::ns)
+        .property("L", &EdoMos::L)
+        .property("s", &EdoMos::s)
+        .property("kind", &EdoMos::kind)
+        .property("depth", &EdoMos::depth)
+        .property("pattern", &EdoMos::pattern)
+        .property("periodSteps", &EdoMos::periodSteps)
+        .property("generatorSteps", &EdoMos::generatorSteps)
+        .function("periods", &EdoMos::periods)
+        .function("division", &EdoMos::division)
+        .function("shift", &EdoMos::shift)
+        .function("homeEdo", &EdoMos::homeEdo)
+        .function("sharpSteps", &EdoMos::sharpSteps)
+        .function("tuning", &EdoMos::tuning)
+        .function("pitch", &EdoMos::pitch)
+        .function("pitchClass", &EdoMos::pitchClass)
+        .function("comma", &EdoMos::comma)
+        .function("up", &EdoMos::up)
+        .function("address", &EdoMos::address)
+        .function("spellings", &EdoMos::spellings)
+        .function("node", &EdoMos::node)
+        .function("label", &EdoMos::label)
+        .function("group", &EdoMos::group)
+        .function("scalePitches", &EdoMos::scalePitches)
+        .function("fullStrip", &EdoMos::fullStrip);
+    emscripten::register_vector<EdoMos>("VectorEdoMos");
+
+    emscripten::function("mosInEdo", &scalatrix::mosInEdo);
+    emscripten::function("edosForMos", &scalatrix::edosForMos);
 }
 #endif
 

@@ -84,6 +84,12 @@ add_executable(test_edo
     ${SCALATRIX_SOURCES}
 )
 
+add_executable(test_c_api
+    test_c_api.cpp
+    ${CMAKE_SOURCE_DIR}/src/c_api.cpp
+    ${SCALATRIX_SOURCES}
+)
+
 add_executable(test_node
     test_node.cpp
     ${SCALATRIX_SOURCES}
@@ -100,6 +106,7 @@ target_link_libraries(test_reference_paths Catch2::Catch2WithMain)
 target_link_libraries(test_node Catch2::Catch2WithMain)
 target_link_libraries(test_pattern Catch2::Catch2WithMain)
 target_link_libraries(test_edo Catch2::Catch2WithMain)
+target_link_libraries(test_c_api Catch2::Catch2WithMain)
 
 # Enable testing
 include(CTest)
@@ -114,3 +121,4 @@ catch_discover_tests(test_reference_paths)
 catch_discover_tests(test_node)
 catch_discover_tests(test_pattern)
 catch_discover_tests(test_edo)
+catch_discover_tests(test_c_api)

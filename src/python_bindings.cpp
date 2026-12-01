@@ -244,4 +244,131 @@ PYBIND11_MODULE(scalatrix, m) {
         py::arg("spectrum"), py::arg("f0"), py::arg("intervals"),
         py::arg("max_cents") = 2000.0, py::arg("max_interval_cents") = 1950.0,
         py::arg("logBaseline") = 0.5);
+
+    // pattern.hpp, edo.hpp: the three levels
+
+    py::class_<Strip>(m, "Strip")
+        .def(py::init<>())
+        .def_readwrite("A", &Strip::A)
+        .def("contains", &Strip::contains)
+        .def("pitch", &Strip::pitch)
+        .def("steps", &Strip::steps)
+        .def("walk", &Strip::walk, py::arg("N"), py::arg("root"))
+        .def("scale", &Strip::scale, py::arg("base_freq"), py::arg("N"), py::arg("root"));
+
+    py::class_<Address>(m, "Address")
+        .def(py::init<>())
+        .def_readwrite("equave", &Address::equave)
+        .def_readwrite("period", &Address::period)
+        .def_readwrite("degree", &Address::degree)
+        .def_readwrite("alter", &Address::alter)
+        .def_readwrite("ups", &Address::ups)
+        .def_readwrite("inScale", &Address::inScale)
+        .def("__eq__", [](const Address& a, const Address& b) { return a == b; })
+        .def("__repr__", [](const Address& a) {
+            return "<Address equave=" + std::to_string(a.equave) + " period=" + std::to_string(a.period)
+                + " degree=" + std::to_string(a.degree) + " alter=" + std::to_string(a.alter)
+                + " ups=" + std::to_string(a.ups) + (a.inScale ? " inScale>" : ">");
+        });
+
+    py::class_<Tuning>(m, "Tuning")
+        .def(py::init<>())
+        .def(py::init([](double equave, double generator) { return Tuning{equave, generator}; }),
+            py::arg("equave"), py::arg("generator"))
+        .def_readwrite("equave", &Tuning::equave)
+        .def_readwrite("generator", &Tuning::generator);
+
+    py::class_<Pattern>(m, "Pattern")
+        .def(py::init<>())
+        .def_readonly("a", &Pattern::a)
+        .def_readonly("b", &Pattern::b)
+        .def_readonly("periods", &Pattern::periods)
+        .def_readonly("mode", &Pattern::mode)
+        .def_readonly("division", &Pattern::division)
+        .def_readonly("shift", &Pattern::shift)
+        .def_readonly("largeIsA", &Pattern::largeIsA)
+        .def_readonly("ga", &Pattern::ga)
+        .def_readonly("gb", &Pattern::gb)
+        .def_static("make", &Pattern::make,
+            py::arg("a"), py::arg("b"), py::arg("mode") = 0, py::arg("periods") = 1,
+            py::arg("division") = 1, py::arg("shift") = 0, py::arg("largeIsA") = true)
+        .def_static("fromGenerator", &Pattern::fromGenerator,
+            py::arg("g"), py::arg("depth"), py::arg("mode") = 0, py::arg("periods") = 1)
+        .def_static("fromMOS", &Pattern::fromMOS)
+        .def("notesPerPeriod", &Pattern::notesPerPeriod)
+        .def("notesPerEquave", &Pattern::notesPerEquave)
+        .def("neutralMode", &Pattern::neutralMode)
+        .def("generator", &Pattern::generator)
+        .def("period", &Pattern::period)
+        .def("equave", &Pattern::equave)
+        .def("scaleGenerator", &Pattern::scaleGenerator)
+        .def("largeStep", &Pattern::largeStep)
+        .def("smallStep", &Pattern::smallStep)
+        .def("chroma", &Pattern::chroma)
+        .def("onScaleLattice", &Pattern::onScaleLattice)
+        .def("inScale", &Pattern::inScale)
+        .def("toSteps", &Pattern::toSteps)
+        .def("fromSteps", &Pattern::fromSteps)
+        .def("toScaleLattice", &Pattern::toScaleLattice)
+        .def("address", &Pattern::address)
+        .def("node", &Pattern::node)
+        .def("strip", static_cast<Strip (Pattern::*)(const Tuning&) const>(&Pattern::strip))
+        .def("strip", static_cast<Strip (Pattern::*)(const Tuning&, int, int) const>(&Pattern::strip),
+            py::arg("tuning"), py::arg("classes"), py::arg("below"));
+
+    py::class_<Group> group(m, "Group");
+    py::enum_<Group::Kind>(group, "Kind")
+        .value("OnScale", Group::OnScale)
+        .value("InLarge", Group::InLarge)
+        .value("InSmall", Group::InSmall);
+    group
+        .def(py::init<>())
+        .def_readwrite("kind", &Group::kind)
+        .def_readwrite("offset", &Group::offset)
+        .def_readwrite("size", &Group::size)
+        .def("__eq__", [](const Group& a, const Group& b) { return a == b; })
+        .def("__lt__", [](const Group& a, const Group& b) { return a < b; })
+        .def("__hash__", [](const Group& g) { return static_cast<int>(g.kind) * 4096 + g.offset; });
+
+    py::class_<EdoMos> edoMos(m, "EdoMos");
+    py::enum_<EdoMos::Kind>(edoMos, "Kind")
+        .value("Regular", EdoMos::Regular)
+        .value("Equalized", EdoMos::Equalized)
+        .value("Collapsed", EdoMos::Collapsed);
+    edoMos
+        .def(py::init<>())
+        .def_readonly("valid", &EdoMos::valid)
+        .def_readonly("N", &EdoMos::N)
+        .def_readonly("nL", &EdoMos::nL)
+        .def_readonly("ns", &EdoMos::ns)
+        .def_readonly("L", &EdoMos::L)
+        .def_readonly("s", &EdoMos::s)
+        .def_readonly("kind", &EdoMos::kind)
+        .def_readonly("depth", &EdoMos::depth)
+        .def_readonly("pattern", &EdoMos::pattern)
+        .def_readonly("periodSteps", &EdoMos::periodSteps)
+        .def_readonly("generatorSteps", &EdoMos::generatorSteps)
+        .def_static("make", &EdoMos::make,
+            py::arg("N"), py::arg("nL"), py::arg("ns"), py::arg("L"), py::arg("s"), py::arg("mode") = -1)
+        .def("periods", &EdoMos::periods)
+        .def("division", &EdoMos::division)
+        .def("shift", &EdoMos::shift)
+        .def("homeEdo", &EdoMos::homeEdo)
+        .def("sharpSteps", &EdoMos::sharpSteps)
+        .def("tuning", &EdoMos::tuning, py::arg("equave") = 1.0)
+        .def("pitch", &EdoMos::pitch)
+        .def("pitchClass", &EdoMos::pitchClass)
+        .def("comma", &EdoMos::comma)
+        .def("up", &EdoMos::up)
+        .def("address", &EdoMos::address)
+        .def("spellings", &EdoMos::spellings)
+        .def("node", &EdoMos::node)
+        .def("label", &EdoMos::label, py::arg("address"), py::arg("letters"))
+        .def("group", &EdoMos::group)
+        .def("scalePitches", &EdoMos::scalePitches)
+        .def("fullStrip", &EdoMos::fullStrip, py::arg("below"), py::arg("equave") = 1.0);
+
+    m.def("mosInEdo", &mosInEdo, py::arg("N"), py::arg("maxNotes") = 22, py::arg("maxDepth") = 7);
+    m.def("edosForMos", &edosForMos,
+        py::arg("nL"), py::arg("ns"), py::arg("minEdo") = 5, py::arg("maxEdo") = 53, py::arg("maxDepth") = 7);
 }
