@@ -152,7 +152,9 @@ EMSCRIPTEN_BINDINGS(scalatrix) {
     emscripten::function("generateJIPitchSet", &scalatrix::generateJIPitchSet);
 
     // pattern.hpp, edo.hpp: the three levels. embind has no default
-    // arguments: every argument is given.
+    // arguments, and a missing argument would arrive as 0. So a function
+    // with defaults is bound once per number of arguments, and any other
+    // number throws.
 
     emscripten::register_vector<Vector2i>("VectorVector2i");
     emscripten::register_vector<int>("VectorInt");
@@ -185,7 +187,18 @@ EMSCRIPTEN_BINDINGS(scalatrix) {
 
     emscripten::class_<Pattern>("Pattern")
         .constructor<>()
+        .class_function("make", emscripten::optional_override([](int a, int b) { return Pattern::make(a, b); }))
+        .class_function("make", emscripten::optional_override([](int a, int b, int mode) { return Pattern::make(a, b, mode); }))
+        .class_function("make", emscripten::optional_override([](int a, int b, int mode, int periods) {
+            return Pattern::make(a, b, mode, periods);
+        }))
         .class_function("make", &Pattern::make)
+        .class_function("fromGenerator", emscripten::optional_override([](double g, int depth) {
+            return Pattern::fromGenerator(g, depth);
+        }))
+        .class_function("fromGenerator", emscripten::optional_override([](double g, int depth, int mode) {
+            return Pattern::fromGenerator(g, depth, mode);
+        }))
         .class_function("fromGenerator", &Pattern::fromGenerator)
         .class_function("fromMOS", &Pattern::fromMOS)
         .property("a", &Pattern::a)
@@ -232,6 +245,9 @@ EMSCRIPTEN_BINDINGS(scalatrix) {
         .value("Collapsed", EdoMos::Collapsed);
     emscripten::class_<EdoMos>("EdoMos")
         .constructor<>()
+        .class_function("make", emscripten::optional_override([](int N, int nL, int ns, int L, int s) {
+            return EdoMos::make(N, nL, ns, L, s);
+        }))
         .class_function("make", &EdoMos::make)
         .property("valid", &EdoMos::valid)
         .property("N", &EdoMos::N)
@@ -249,6 +265,7 @@ EMSCRIPTEN_BINDINGS(scalatrix) {
         .function("shift", &EdoMos::shift)
         .function("homeEdo", &EdoMos::homeEdo)
         .function("sharpSteps", &EdoMos::sharpSteps)
+        .function("tuning", emscripten::optional_override([](const EdoMos& e) { return e.tuning(); }))
         .function("tuning", &EdoMos::tuning)
         .function("pitch", &EdoMos::pitch)
         .function("pitchClass", &EdoMos::pitchClass)
@@ -260,10 +277,16 @@ EMSCRIPTEN_BINDINGS(scalatrix) {
         .function("label", &EdoMos::label)
         .function("group", &EdoMos::group)
         .function("scalePitches", &EdoMos::scalePitches)
+        .function("fullStrip", emscripten::optional_override([](const EdoMos& e, int below) { return e.fullStrip(below); }))
         .function("fullStrip", &EdoMos::fullStrip);
     emscripten::register_vector<EdoMos>("VectorEdoMos");
 
+    emscripten::function("mosInEdo", emscripten::optional_override([](int N) { return mosInEdo(N); }));
     emscripten::function("mosInEdo", &scalatrix::mosInEdo);
+    emscripten::function("edosForMos", emscripten::optional_override([](int nL, int ns) { return edosForMos(nL, ns); }));
+    emscripten::function("edosForMos", emscripten::optional_override([](int nL, int ns, int minEdo, int maxEdo) {
+        return edosForMos(nL, ns, minEdo, maxEdo);
+    }));
     emscripten::function("edosForMos", &scalatrix::edosForMos);
 }
 #endif

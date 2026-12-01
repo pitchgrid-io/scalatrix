@@ -5,6 +5,7 @@
 #include "scalatrix/c_api.h"
 #include "scalatrix/edo.hpp"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -198,4 +199,175 @@ TEST_CASE("C API: strips, and an invalid EDO MOS answers nothing", "[c_api]") {
     const scalatrix_pattern zero = {0, 0, 0, 0, 0, 0, 0, 0, 0};
     REQUIRE(scalatrix_pattern_in_scale(zero, {0, 0}) == 1);
     REQUIRE(scalatrix_pattern_neutral_mode(zero) >= 0);
+}
+
+namespace {
+
+bool same(const scalatrix_strip& c, const Strip& s) {
+    return c.a == s.A.a && c.b == s.A.b && c.c == s.A.c && c.d == s.A.d && c.tx == s.A.tx && c.ty == s.A.ty;
+}
+
+} // namespace
+
+TEST_CASE("C API: every mode, and every argument of every call counts", "[c_api]") {
+    // Every mode of every MOS in four EDOs: the struct is rebuilt from its
+    // numbers on each call, the mode among them.
+    int modes = 0;
+    for (const int N : {12, 22, 24, 31}) {
+        for (const EdoMos& neutral : mosInEdo(N)) {
+            for (int mode = 0; mode < neutral.pattern.notesPerPeriod(); ++mode) {
+                const EdoMos e = EdoMos::make(N, neutral.nL, neutral.ns, neutral.L, neutral.s, mode);
+                const scalatrix_edo_mos ce = scalatrix_edo_mos_make(N, neutral.nL, neutral.ns, neutral.L, neutral.s, mode);
+                INFO(N << "EDO " << e.nL << "L" << e.ns << "s " << e.L << ":" << e.s << " mode " << mode);
+                REQUIRE(e.valid);
+                REQUIRE(same(ce, e));
+                REQUIRE(ce.pattern.mode == mode);
+                std::vector<int> pitches(static_cast<size_t>(e.nL + e.ns));
+                scalatrix_edo_mos_scale_pitches(ce, pitches.data(), e.nL + e.ns);
+                REQUIRE(pitches == e.scalePitches());
+                for (int pc = 0; pc < N; ++pc) {
+                    const scalatrix_group g = scalatrix_edo_mos_group(ce, pc);
+                    const Group want = e.group(pc);
+                    REQUIRE(g.kind == static_cast<int>(want.kind));
+                    REQUIRE(g.offset == want.offset);
+                }
+                for (int x = -N; x <= N; ++x) {
+                    const scalatrix_address ca = scalatrix_edo_mos_address(ce, {x, 1});
+                    REQUIRE(same(ca, e.address({x, 1})));
+                    REQUIRE((scalatrix_pattern_in_scale(ce.pattern, {x, 0}) != 0) == e.pattern.inScale({x, 0}));
+                }
+                modes += mode != e.pattern.neutralMode();
+            }
+            // One past the last mode is no MOS.
+            REQUIRE(scalatrix_edo_mos_make(N, neutral.nL, neutral.ns, neutral.L, neutral.s, neutral.pattern.notesPerPeriod()).valid == 0);
+        }
+    }
+    CHECK(modes > 1000);
+
+    const EdoMos e = EdoMos::make(24, 5, 2, 4, 2);
+    const scalatrix_edo_mos ce = scalatrix_edo_mos_make(24, 5, 2, 4, 2, -1);
+    // The equave of a tuning and of the full strip.
+    const double tritave = std::log2(3.0);
+    REQUIRE(scalatrix_edo_mos_tuning(ce, tritave).equave == tritave);
+    REQUIRE(scalatrix_edo_mos_tuning(ce, tritave).generator == e.tuning(tritave).generator);
+    for (const int below : {0, 5, 11}) {
+        REQUIRE(same(scalatrix_edo_mos_full_strip(ce, below, tritave), e.fullStrip(below, tritave)));
+        REQUIRE(!same(scalatrix_edo_mos_full_strip(ce, below, tritave), e.fullStrip(below + 1, tritave)));
+        REQUIRE(!same(scalatrix_edo_mos_full_strip(ce, below, tritave), e.fullStrip(below, 1.0)));
+    }
+    // Both strips of a pattern, every number of the map.
+    const Tuning tuning{tritave, 0.29};
+    REQUIRE(same(scalatrix_pattern_strip(ce.pattern, {tritave, 0.29}), e.pattern.strip(tuning)));
+    REQUIRE(same(scalatrix_pattern_strip_of(ce.pattern, {tritave, 0.29}, 9, 4), e.pattern.strip(tuning, 9, 4)));
+    REQUIRE(!same(scalatrix_pattern_strip_of(ce.pattern, {tritave, 0.29}, 9, 4), e.pattern.strip(Tuning{1.0, 0.29}, 9, 4)));
+    REQUIRE(!same(scalatrix_pattern_strip_of(ce.pattern, {tritave, 0.29}, 9, 4), e.pattern.strip(Tuning{tritave, 0.3}, 9, 4)));
+    // Periods of a pattern from its generator.
+    REQUIRE(same(scalatrix_pattern_from_generator(0.6, 3, 2, 3), Pattern::fromGenerator(0.6, 3, 2, 3)));
+    REQUIRE(scalatrix_pattern_from_generator(0.6, 3, 2, 3).periods == 3);
+    REQUIRE(scalatrix_pattern_from_generator(0.6, 3, 2, 1).periods == 1);
+    // Letters or numbers.
+    const scalatrix_address third = scalatrix_edo_mos_address(ce, {1, 0});
+    char text[16];
+    scalatrix_edo_mos_label(ce, third, 1, text, sizeof text);
+    REQUIRE(std::string(text) == "vE");
+    scalatrix_edo_mos_label(ce, third, 0, text, sizeof text);
+    REQUIRE(std::string(text) == "v3");
+    // The limits of the two lists.
+    for (const int depth : {2, 4, 7}) {
+        const int want = static_cast<int>(edosForMos(5, 2, 5, 53, depth).size());
+        REQUIRE(scalatrix_edos_for_mos(5, 2, 5, 53, depth, nullptr, 0) == want);
+    }
+    REQUIRE(edosForMos(5, 2, 5, 53, 2).size() < edosForMos(5, 2, 5, 53, 7).size());
+    REQUIRE(scalatrix_edos_for_mos(5, 2, 12, 24, 7, nullptr, 0) == static_cast<int>(edosForMos(5, 2, 12, 24).size()));
+    REQUIRE(edosForMos(5, 2, 12, 24).size() < edosForMos(5, 2, 5, 53).size());
+    for (const int notes : {5, 9, 22}) {
+        for (const int depth : {3, 7}) {
+            const int want = static_cast<int>(mosInEdo(31, notes, depth).size());
+            REQUIRE(scalatrix_mos_in_edo(31, notes, depth, nullptr, 0) == want);
+        }
+    }
+    REQUIRE(mosInEdo(31, 5, 7).size() < mosInEdo(31, 22, 7).size());
+    REQUIRE(mosInEdo(31, 22, 3).size() < mosInEdo(31, 22, 7).size());
+}
+
+TEST_CASE("C API: input that asks for too much is answered, not followed", "[c_api]") {
+    const scalatrix_pattern p = scalatrix_pattern_make(5, 2, 1, 1, 1, 0, 1);
+    const scalatrix_strip strip = scalatrix_pattern_strip(p, {1.0, 7.0 / 12});
+    std::vector<scalatrix_vec2i> want(5), got(5);
+    // A root past the notes is the last note, one before them the first.
+    REQUIRE(scalatrix_strip_walk(strip, 5, 4, want.data(), 5) == 5);
+    REQUIRE(scalatrix_strip_walk(strip, 5, 7, got.data(), 5) == 5);
+    for (size_t i = 0; i < 5; ++i) REQUIRE(same(got[i], Vector2i{want[i].x, want[i].y}));
+    REQUIRE(same(got[4], Vector2i{0, 0}));
+    REQUIRE(scalatrix_strip_walk(strip, 5, 0, want.data(), 5) == 5);
+    REQUIRE(scalatrix_strip_walk(strip, 5, -2, got.data(), 5) == 5);
+    for (size_t i = 0; i < 5; ++i) REQUIRE(same(got[i], Vector2i{want[i].x, want[i].y}));
+    REQUIRE(same(got[0], Vector2i{0, 0}));
+    // No notes asked for: none.
+    REQUIRE(scalatrix_strip_walk(strip, 0, 0, got.data(), 5) == 0);
+    REQUIRE(scalatrix_strip_walk(strip, -1, 0, got.data(), 5) == 0);
+    scalatrix_scale_t* scale = scalatrix_strip_scale(strip, 440.0, 5, 4000);
+    REQUIRE(scalatrix_scale_node_count(scale) == 5);
+    REQUIRE(scalatrix_scale_root_idx(scale) == 4);
+    scalatrix_scale_free(scale);
+    scale = scalatrix_strip_scale(strip, 440.0, -3, 0);
+    REQUIRE(scalatrix_scale_node_count(scale) == 0);
+    scalatrix_scale_free(scale);
+
+    // A band of no width, and numbers that are none: no steps, no walk.
+    for (const scalatrix_strip flat : {scalatrix_pattern_strip(p, {0.0, 7.0 / 12}),
+                                       scalatrix_strip{0, 0, 0, 0, 0, 0},
+                                       scalatrix_strip{std::nan(""), 1, 1, 0, 0, 0}}) {
+        scalatrix_vec2i first{7, 7}, second{7, 7};
+        scalatrix_strip_steps(flat, &first, &second);
+        REQUIRE(same(first, Vector2i{0, 0}));
+        REQUIRE(same(second, Vector2i{0, 0}));
+        REQUIRE(scalatrix_strip_walk(flat, 5, 0, got.data(), 5) == 0);
+        scale = scalatrix_strip_scale(flat, 440.0, 5, 0);
+        REQUIRE(scalatrix_scale_node_count(scale) == 0);
+        scalatrix_scale_free(scale);
+    }
+
+    // Numbers whose products do not fit an int make no MOS.
+    REQUIRE(scalatrix_edo_mos_make(0, 65536, 1, 65536, 0, -1).valid == 0);
+    REQUIRE(scalatrix_edo_mos_make(5, 5, 1 << 28, 1, 0, -1).valid == 0);
+    REQUIRE(scalatrix_edo_mos_make(1 << 20, 1 << 19, 1, 2, 0, -1).valid == 0);
+    REQUIRE(EdoMos::make(EdoMos::kMaxEdo, 1, 1, EdoMos::kMaxEdo - 1, 1).valid);
+    REQUIRE(!EdoMos::make(EdoMos::kMaxEdo + 1, 1, 1, EdoMos::kMaxEdo, 1).valid);
+    // A walk down the tree stops at kMaxCount notes; no count leaves an int.
+    const scalatrix_pattern deep = scalatrix_pattern_from_generator(0.618033988749895, 60, 0, 1);
+    REQUIRE(deep.a >= 1);
+    REQUIRE(deep.b >= 1);
+    REQUIRE(deep.a + deep.b <= 2 * Pattern::kMaxCount);
+    REQUIRE(deep.ga * deep.b - deep.gb * deep.a == 1);
+    const scalatrix_pattern huge = scalatrix_pattern_make(1 << 30, 3, 0, 1 << 30, 1 << 30, 0, 1);
+    REQUIRE(huge.a <= Pattern::kMaxCount);
+    REQUIRE(huge.periods <= Pattern::kMaxCount);
+    REQUIRE(huge.division <= Pattern::kMaxCount);
+
+    // A node between two rows of the scale's lattice answers as the row below.
+    const scalatrix_edo_mos e = scalatrix_edo_mos_make(24, 5, 2, 4, 2, -1);
+    REQUIRE(e.pattern.division == 2);
+    for (const int x : {-5, -3, -1, 1, 3, 5}) {
+        REQUIRE(scalatrix_pattern_on_scale_lattice(e.pattern, {x, 2}) == 0);
+        REQUIRE(same(scalatrix_pattern_to_steps(e.pattern, {x, 2}),
+                     Vector2i{scalatrix_pattern_to_steps(e.pattern, {x - 1, 2}).x, scalatrix_pattern_to_steps(e.pattern, {x - 1, 2}).y}));
+        const scalatrix_address between = scalatrix_pattern_address(e.pattern, {x, 2});
+        const scalatrix_address below = scalatrix_pattern_address(e.pattern, {x - 1, 2});
+        REQUIRE(between.degree == below.degree);
+        REQUIRE(between.alter == below.alter);
+        REQUIRE(between.equave == below.equave);
+        // But it is no note of the scale.
+        REQUIRE(between.in_scale == 0);
+    }
+
+    // An address from elsewhere: a label of bounded length, a list of bounded run time.
+    char text[8];
+    const int length = scalatrix_edo_mos_label(e, {0, 0, 0, 2000000000, 2000000000, 0}, 1, text, sizeof text);
+    REQUIRE(length == EdoMos::kMaxSigns + 1 + 3 * EdoMos::kMaxSigns);
+    REQUIRE(scalatrix_edos_for_mos(1, 1, 5, 400000, 7, nullptr, 0)
+            == static_cast<int>(edosForMos(1, 1, 5, EdoMos::kMaxListEdo).size()));
+    REQUIRE(scalatrix_mos_in_edo(400000, 22, 7, nullptr, 0) == 0);
+    REQUIRE(scalatrix_mos_in_edo(0, 22, 7, nullptr, 0) == 0);
+    REQUIRE(scalatrix_mos_in_edo(-12, 22, 7, nullptr, 0) == 0);
 }

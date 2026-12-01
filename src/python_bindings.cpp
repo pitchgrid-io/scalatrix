@@ -264,7 +264,7 @@ PYBIND11_MODULE(scalatrix, m) {
         .def_readwrite("alter", &Address::alter)
         .def_readwrite("ups", &Address::ups)
         .def_readwrite("inScale", &Address::inScale)
-        .def("__eq__", [](const Address& a, const Address& b) { return a == b; })
+        .def("__eq__", [](const Address& a, const Address& b) { return a == b; }, py::is_operator())
         .def("__repr__", [](const Address& a) {
             return "<Address equave=" + std::to_string(a.equave) + " period=" + std::to_string(a.period)
                 + " degree=" + std::to_string(a.degree) + " alter=" + std::to_string(a.alter)
@@ -312,7 +312,7 @@ PYBIND11_MODULE(scalatrix, m) {
         .def("toScaleLattice", &Pattern::toScaleLattice)
         .def("address", &Pattern::address)
         .def("node", &Pattern::node)
-        .def("strip", static_cast<Strip (Pattern::*)(const Tuning&) const>(&Pattern::strip))
+        .def("strip", static_cast<Strip (Pattern::*)(const Tuning&) const>(&Pattern::strip), py::arg("tuning"))
         .def("strip", static_cast<Strip (Pattern::*)(const Tuning&, int, int) const>(&Pattern::strip),
             py::arg("tuning"), py::arg("classes"), py::arg("below"));
 
@@ -326,8 +326,8 @@ PYBIND11_MODULE(scalatrix, m) {
         .def_readwrite("kind", &Group::kind)
         .def_readwrite("offset", &Group::offset)
         .def_readwrite("size", &Group::size)
-        .def("__eq__", [](const Group& a, const Group& b) { return a == b; })
-        .def("__lt__", [](const Group& a, const Group& b) { return a < b; })
+        .def("__eq__", [](const Group& a, const Group& b) { return a == b; }, py::is_operator())
+        .def("__lt__", [](const Group& a, const Group& b) { return a < b; }, py::is_operator())
         .def("__hash__", [](const Group& g) { return static_cast<int>(g.kind) * 4096 + g.offset; });
 
     py::class_<EdoMos> edoMos(m, "EdoMos");

@@ -143,7 +143,8 @@ typedef struct {
 int    scalatrix_strip_contains(scalatrix_strip strip, scalatrix_vec2i v);
 double scalatrix_strip_pitch(scalatrix_strip strip, scalatrix_vec2i v);
 void   scalatrix_strip_steps(scalatrix_strip strip, scalatrix_vec2i* first, scalatrix_vec2i* second);
-/* Writes up to `capacity` nodes and returns how many the walk has. */
+/* Writes up to `capacity` nodes and returns how many the walk has: n, or 0
+ * for n < 1 or a strip no walk can follow. root is brought into 0 … n-1. */
 int    scalatrix_strip_walk(scalatrix_strip strip, int n, int root, scalatrix_vec2i* out, int capacity);
 scalatrix_scale_t* scalatrix_strip_scale(scalatrix_strip strip, double base_freq, int n, int root);
 
@@ -162,7 +163,8 @@ scalatrix_vec2i scalatrix_pattern_chroma(scalatrix_pattern p);
 
 int scalatrix_pattern_on_scale_lattice(scalatrix_pattern p, scalatrix_vec2i node);
 int scalatrix_pattern_in_scale(scalatrix_pattern p, scalatrix_vec2i node);
-/* These three need a node of the scale's own lattice (on_scale_lattice). */
+/* For a node of the scale's own lattice (on_scale_lattice). A node between
+ * two of its rows answers as the row below it. */
 scalatrix_vec2i   scalatrix_pattern_to_steps(scalatrix_pattern p, scalatrix_vec2i node);
 scalatrix_vec2i   scalatrix_pattern_to_scale_lattice(scalatrix_pattern p, scalatrix_vec2i node);
 scalatrix_address scalatrix_pattern_address(scalatrix_pattern p, scalatrix_vec2i node);

@@ -49,8 +49,13 @@ struct EdoMos {
     int generatorSteps = 0;    // the lattice generator in EDO steps
 
     // mode < 0 takes the neutral mode, the one without accidentals; a
-    // mode beyond the notes of a period is not valid. Check `valid`: the
-    // other members are only meaningful then.
+    // mode beyond the notes of a period is not valid, and neither is an
+    // EDO above kMaxEdo. Check `valid`: the other members are only
+    // meaningful then, and an EdoMos that is not valid answers every
+    // question below with zeros and empty lists.
+    static constexpr int kMaxEdo = 1 << 15;
+    static constexpr int kMaxListEdo = 4096;   // mosInEdo, edosForMos
+    static constexpr int kMaxSigns = 64;       // per sign in a label
     static EdoMos make(int N, int nL, int ns, int L, int s, int mode = -1);
 
     int periods() const { return pattern.periods; }
@@ -77,7 +82,7 @@ struct EdoMos {
     // "^C♯", "v3♭": arrows, then the degree, then the accidentals. The
     // degree is a 1-based number, or with letters a letter of the first n,
     // C for degree 0; scales of fewer than 3 or more than 26 notes keep
-    // numbers.
+    // numbers. At most kMaxSigns arrows and kMaxSigns accidentals.
     std::string label(const Address& address, bool letters) const;
 
     Group group(int pitchClass) const;
@@ -91,10 +96,11 @@ struct EdoMos {
 
 // Every MOS in N-EDO with at most maxNotes notes per equave and a
 // Stern-Brocot depth of at most maxDepth, in the neutral mode. Sorted by
-// nL descending, ns ascending, then L:s ascending.
+// nL descending, ns ascending, then L:s ascending. Nothing for an N above
+// EdoMos::kMaxListEdo.
 std::vector<EdoMos> mosInEdo(int N, int maxNotes = 22, int maxDepth = 7);
 // Every EDO in [minEdo, maxEdo] that holds nL large and ns small steps.
-// Sorted by N, then L:s ascending.
+// Sorted by N, then L:s ascending. maxEdo is at most EdoMos::kMaxListEdo.
 std::vector<EdoMos> edosForMos(int nL, int ns, int minEdo = 5, int maxEdo = 53, int maxDepth = 7);
 
 } // namespace scalatrix

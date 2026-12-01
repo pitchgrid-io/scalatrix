@@ -64,7 +64,9 @@ bool ratioLess(const EdoMos& x, const EdoMos& y) {
 
 EdoMos EdoMos::make(int N, int nL, int ns, int L, int s, int mode) {
     EdoMos out;
-    if (nL <= 0 || ns <= 0 || L <= 0 || s < 0 || L < s || nL * L + ns * s != N)
+    if (N < 1 || N > kMaxEdo || nL <= 0 || ns <= 0 || L <= 0 || s < 0 || L < s
+        || nL > Pattern::kMaxCount || ns > Pattern::kMaxCount || L > kMaxEdo
+        || static_cast<long long>(nL) * L + static_cast<long long>(ns) * s != N)
         return out;
     out.N = N;
     out.nL = nL;
@@ -110,7 +112,8 @@ EdoMos EdoMos::make(int N, int nL, int ns, int L, int s, int mode) {
 Tuning EdoMos::tuning(double equave) const {
     Tuning t;
     t.equave = equave;
-    t.generator = static_cast<double>(generatorSteps) / periodSteps;
+    if (valid)
+        t.generator = static_cast<double>(generatorSteps) / periodSteps;
     return t;
 }
 
@@ -192,21 +195,25 @@ Vector2i EdoMos::node(const Address& address) const {
 
 std::string EdoMos::label(const Address& address, bool letters) const {
     std::string out;
-    for (int i = 0; i < address.ups; ++i) out += "^";
-    for (int i = 0; i < -address.ups; ++i) out += "v";
+    // At most kMaxSigns of a sign: an address from elsewhere cannot ask
+    // for a string of any length.
+    const auto signs = [](int count) { return count > kMaxSigns ? kMaxSigns : count; };
+    for (int i = 0; i < signs(address.ups); ++i) out += "^";
+    for (int i = 0; i < signs(-address.ups); ++i) out += "v";
     const int n = pattern.notesPerEquave();
     const int degree = address.period * pattern.notesPerPeriod() + address.degree;
     if (letters && n >= 3 && n <= 26)
         out += std::string(1, static_cast<char>('A' + (degree + 2) % n));
     else
         out += std::to_string(degree + 1);
-    for (int i = 0; i < address.alter; ++i) out += "\xe2\x99\xaf";    // ♯
-    for (int i = 0; i < -address.alter; ++i) out += "\xe2\x99\xad";   // ♭
+    for (int i = 0; i < signs(address.alter); ++i) out += "\xe2\x99\xaf";    // ♯
+    for (int i = 0; i < signs(-address.alter); ++i) out += "\xe2\x99\xad";   // ♭
     return out;
 }
 
 std::vector<int> EdoMos::scalePitches() const {
     std::vector<int> out;
+    if (!valid) return out;
     const int n0 = pattern.notesPerPeriod();
     for (int period = 0; period < pattern.periods; ++period) {
         for (int degree = 0; degree < n0; ++degree) {
@@ -220,11 +227,11 @@ std::vector<int> EdoMos::scalePitches() const {
 }
 
 Group EdoMos::group(int pitchClass) const {
+    Group out;
+    if (!valid) return out;
     const int n0 = pattern.notesPerPeriod();
     const int x = floorMod(pitchClass, periodSteps);
     const std::vector<int> pitches = scalePitches();   // the first n0 are period 0
-    Group out;
-    if (!valid) return out;
     // The EDO steps the scale takes: fewer than its notes when s is 0.
     for (int degree = 0; degree < n0; ++degree) {
         const int next = degree + 1 < n0 ? pitches[static_cast<size_t>(degree + 1)] : periodSteps;
@@ -254,11 +261,14 @@ Group EdoMos::group(int pitchClass) const {
 }
 
 Strip EdoMos::fullStrip(int below, double equave) const {
+    if (!valid) return Strip{};
     return pattern.strip(tuning(equave), periodSteps, below);
 }
 
 std::vector<EdoMos> mosInEdo(int N, int maxNotes, int maxDepth) {
     std::vector<EdoMos> out;
+    if (N < 1 || N > EdoMos::kMaxListEdo) return out;
+    if (maxNotes > Pattern::kMaxCount) maxNotes = Pattern::kMaxCount;
     for (int n = 2; n <= maxNotes; ++n) {
         for (int nL = 1; nL < n; ++nL) {
             const int ns = n - nL;
@@ -283,7 +293,8 @@ std::vector<EdoMos> mosInEdo(int N, int maxNotes, int maxDepth) {
 
 std::vector<EdoMos> edosForMos(int nL, int ns, int minEdo, int maxEdo, int maxDepth) {
     std::vector<EdoMos> out;
-    if (nL <= 0 || ns <= 0) return out;
+    if (nL <= 0 || ns <= 0 || nL > Pattern::kMaxCount || ns > Pattern::kMaxCount) return out;
+    if (maxEdo > EdoMos::kMaxListEdo) maxEdo = EdoMos::kMaxListEdo;
     for (int L = 1; nL * L <= maxEdo; ++L) {
         for (int s = 0; s <= L; ++s) {
             const int N = nL * L + ns * s;

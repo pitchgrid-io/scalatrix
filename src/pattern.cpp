@@ -3,6 +3,7 @@
 #include "scalatrix/mos.hpp"
 
 #include <cassert>
+#include <cmath>
 
 namespace scalatrix {
 
@@ -41,6 +42,18 @@ void scaleGeneratorSteps(int a, int b, int& ga, int& gb) {
 
 // ── Strip ────────────────────────────────────────────────────────────
 
+namespace {
+
+// A band a walk can follow: finite numbers and a map that can be inverted.
+bool usable(const AffineTransform& A) {
+    const double values[] = {A.a, A.b, A.c, A.d, A.tx, A.ty};
+    for (const double v : values)
+        if (!std::isfinite(v)) return false;
+    return std::abs(A.a * A.d - A.b * A.c) > 1e-7;
+}
+
+} // namespace
+
 bool Strip::contains(Vector2i v) const {
     const double y = (A * v).y;
     return y >= 0.0 && y < 1.0;
@@ -51,6 +64,7 @@ double Strip::pitch(Vector2i v) const {
 }
 
 std::pair<Vector2i, Vector2i> Strip::steps() const {
+    if (!usable(A)) return {};
     AffineTransform M(A);
     M.tx = 0;
     M.ty = 0;
@@ -58,22 +72,31 @@ std::pair<Vector2i, Vector2i> Strip::steps() const {
 }
 
 std::vector<Vector2i> Strip::walk(int N, int root) const {
+    if (N < 1 || !usable(A)) return {};
+    if (N > kMaxWalk) N = kMaxWalk;
+    if (root < 0) root = 0;
+    if (root > N - 1) root = N - 1;
     return Scale::naturalCoordsFromAffine(A, N, root);
 }
 
 Scale Strip::scale(double base_freq, int N, int root) const {
+    if (N < 1 || !usable(A)) return Scale(base_freq, 0, 0);
+    if (N > kMaxWalk) N = kMaxWalk;
+    if (root < 0) root = 0;
+    if (root > N - 1) root = N - 1;
     return Scale::fromAffine(A, base_freq, N, root);
 }
 
 // ── Pattern ──────────────────────────────────────────────────────────
 
 Pattern Pattern::make(int a, int b, int mode, int periods, int division, int shift, bool largeIsA) {
-    assert(a > 0 && b > 0 && periods > 0 && division > 0);
-    // Without asserts, bad input still gives a pattern that divides by nothing.
-    if (a < 1) a = 1;
-    if (b < 1) b = 1;
-    if (periods < 1) periods = 1;
-    if (division < 1) division = 1;
+    // Bad input still gives a pattern that divides by nothing and whose
+    // products fit an int: every count is brought into 1 … kMaxCount.
+    const auto count = [](int v) { return v < 1 ? 1 : (v > kMaxCount ? kMaxCount : v); };
+    a = count(a);
+    b = count(b);
+    periods = count(periods);
+    division = count(division);
     Pattern p;
     const int r = gcdInt(a, b);
     p.a = a / r;
@@ -93,6 +116,8 @@ Pattern Pattern::fromGenerator(double g, int depth, int mode, int periods) {
     int a0 = 1, b0 = 1;
     double aLen = sg, bLen = 1.0 - sg;
     for (int i = 0; i < depth; ++i) {
+        // No deeper than kMaxCount notes: the walk stops there.
+        if (a0 + b0 > kMaxCount) break;
         if (aLen > bLen) { b0 += a0; aLen -= bLen; }
         else             { a0 += b0; bLen -= aLen; }
     }
@@ -133,8 +158,9 @@ bool Pattern::onScaleLattice(Vector2i node) const {
 }
 
 Vector2i Pattern::toScaleLattice(Vector2i node) const {
-    assert(onScaleLattice(node));
-    const int c = node.x / division;
+    // A node between two rows of the scale's lattice answers as the row
+    // below it.
+    const int c = floorDiv(node.x, division);
     return {c, node.y + shift * c};
 }
 
@@ -166,7 +192,7 @@ Address Pattern::address(Vector2i node) const {
     out.period = floorMod(periodNr, periods);
     out.alter = (largeIsA ? 1 : -1) * floorDiv(cq.x + neutralMode(), n0);
     out.ups = 0;
-    out.inScale = cq.x + mode >= 0 && cq.x + mode < n0;
+    out.inScale = onScaleLattice(node) && cq.x + mode >= 0 && cq.x + mode < n0;
     return out;
 }
 

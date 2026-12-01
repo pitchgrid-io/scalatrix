@@ -744,6 +744,29 @@ mod levels_tests {
     }
 
     #[test]
+    fn input_that_asks_for_too_much() {
+        let p = Pattern::new(5, 2, 1);
+        let strip = p.strip(Tuning { equave: 1.0, generator: 7.0 / 12.0 });
+        // A root outside the notes is brought inside; no notes is no notes.
+        assert_eq!(strip.walk(5, 4000), strip.walk(5, 4));
+        assert_eq!(strip.walk(5, -2), strip.walk(5, 0));
+        assert!(strip.walk(0, 0).is_empty());
+        assert!(strip.walk(-1, 0).is_empty());
+        assert_eq!(strip.scale(440.0, 5, 4000).len(), 5);
+        assert_eq!(strip.scale(440.0, -3, 0).len(), 0);
+        // A band of no width has no steps and no walk.
+        let flat = p.strip(Tuning { equave: 0.0, generator: 7.0 / 12.0 });
+        assert_eq!(flat.steps(), (Vec2i::new(0, 0), Vec2i::new(0, 0)));
+        assert!(flat.walk(5, 0).is_empty());
+        // Far down the tree, and numbers whose products leave an int.
+        let deep = Pattern::from_generator(0.618033988749895, 60, 0, 1);
+        assert!(deep.a() >= 1 && deep.b() >= 1 && deep.notes_per_period() <= 1 << 16);
+        assert!(EdoMos::make(0, 65536, 1, 65536, 0, None).is_none());
+        assert!(EdoMos::make(5, 5, 1 << 28, 1, 0, None).is_none());
+        assert!(mos_in_edo(400000, 22, 7).is_empty());
+    }
+
+    #[test]
     fn pattern_and_strip() {
         let p = Pattern::make(4, 4, 0, 1, 1, 0, true);
         assert_eq!((p.a(), p.b(), p.periods(), p.notes_per_equave()), (1, 1, 4, 8));
