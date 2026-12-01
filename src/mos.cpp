@@ -423,9 +423,12 @@ Vector2i MOS::mapFromMOS(MOS& other, Vector2i v){
 }
 
 bool MOS::nodeInScale(Vector2i v) const{
-    // check if the node is in the scale
-    int d = v.x * b - v.y * a + mode;
-    if (d < 0 || d >= n) {
+    // The scale is n0 consecutive generators, mode of them below the
+    // root. The generator count is taken against the period (a0, b0):
+    // with the equave (a, b) a multi-period scale counts it repetitions
+    // times too large.
+    int d = v.x * b0 - v.y * a0 + mode;
+    if (d < 0 || d >= n0) {
         return false;
     }
     return true;
@@ -455,9 +458,10 @@ Vector2i MOS::mosCoordFromNotation(int step, int alter, int octave) const {
     const std::vector<Node>& nodes = base_scale.getNodes();
     Vector2i natural_coord = nodes[normalized_step].natural_coord;
     
-    // Add octave offset (using period vector a0, b0)
-    int result_x = natural_coord.x + a0 * octave;
-    int result_y = natural_coord.y + b0 * octave;
+    // Add octave offset: the equave (a, b). step runs over all n notes
+    // of the equave, so the period (a0, b0) is already in it.
+    int result_x = natural_coord.x + a * octave;
+    int result_y = natural_coord.y + b * octave;
     
     // Add accidental offset (chroma_vec * alter)
     // Note: for bright generators (structure_L_vec.x == 1), sharps go in +chroma direction

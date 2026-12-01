@@ -28,6 +28,8 @@ set(SCALATRIX_SOURCES
     ${CMAKE_SOURCE_DIR}/src/linear_solver.cpp
     ${CMAKE_SOURCE_DIR}/src/scale.cpp
     ${CMAKE_SOURCE_DIR}/src/mos.cpp
+    ${CMAKE_SOURCE_DIR}/src/pattern.cpp
+    ${CMAKE_SOURCE_DIR}/src/edo.cpp
     ${CMAKE_SOURCE_DIR}/src/pitchset.cpp
     ${CMAKE_SOURCE_DIR}/src/lattice.cpp
     ${CMAKE_SOURCE_DIR}/src/label_calculator.cpp
@@ -72,6 +74,16 @@ add_executable(test_reference_paths
     ${SCALATRIX_SOURCES}
 )
 
+add_executable(test_pattern
+    test_pattern.cpp
+    ${SCALATRIX_SOURCES}
+)
+
+add_executable(test_edo
+    test_edo.cpp
+    ${SCALATRIX_SOURCES}
+)
+
 add_executable(test_node
     test_node.cpp
     ${SCALATRIX_SOURCES}
@@ -86,6 +98,8 @@ target_link_libraries(test_label_calculator Catch2::Catch2WithMain)
 target_link_libraries(test_integration Catch2::Catch2WithMain)
 target_link_libraries(test_reference_paths Catch2::Catch2WithMain)
 target_link_libraries(test_node Catch2::Catch2WithMain)
+target_link_libraries(test_pattern Catch2::Catch2WithMain)
+target_link_libraries(test_edo Catch2::Catch2WithMain)
 
 # Enable testing
 include(CTest)
@@ -98,3 +112,5 @@ catch_discover_tests(test_label_calculator)
 catch_discover_tests(test_integration)
 catch_discover_tests(test_reference_paths)
 catch_discover_tests(test_node)
+catch_discover_tests(test_pattern)
+catch_discover_tests(test_edo)

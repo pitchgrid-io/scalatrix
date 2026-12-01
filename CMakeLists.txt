@@ -17,6 +17,8 @@ set(SOURCES
     src/lattice.cpp
     src/params.cpp
     src/mos.cpp
+    src/pattern.cpp
+    src/edo.cpp
     src/pitchset.cpp
     src/linear_solver.cpp
     src/label_calculator.cpp
