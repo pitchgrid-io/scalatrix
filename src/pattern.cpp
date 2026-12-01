@@ -27,24 +27,14 @@ int floorDiv(int x, int m) {
 
 int floorMod(int x, int m) { return x - floorDiv(x, m) * m; }
 
-// The scale generator in step coordinates: the Stern-Brocot walk from
-// (1, 1) to (a, b), applied to (1, 0). ga·b - gb·a is 1.
+// The scale generator in step coordinates: what the Stern-Brocot walk
+// from (1, 1) to (a, b) makes of (1, 0). It is the one solution of
+// ga·b - gb·a = 1 with 1 <= ga <= a, so no path has to be stored.
 void scaleGeneratorSteps(int a, int b, int& ga, int& gb) {
-    // (ga, gb) and (pa, pb) = the period start as (1, 0) and (1, 1) and
-    // take the same steps, so reduce (a, b) and replay.
-    bool path[64];
-    int depth = 0;
-    int x = a, y = b;
-    while ((x > 1 || y > 1) && depth < 64) {
-        if (x > y) { x -= y; path[depth++] = false; }
-        else       { y -= x; path[depth++] = true; }
-    }
     ga = 1;
-    gb = 0;
-    for (int i = depth; i-- > 0;) {
-        if (path[i]) gb += ga;
-        else         ga += gb;
-    }
+    while (ga < a && (ga * b - 1) % a != 0)
+        ++ga;
+    gb = (ga * b - 1) / a;
 }
 
 } // namespace
@@ -79,6 +69,11 @@ Scale Strip::scale(double base_freq, int N, int root) const {
 
 Pattern Pattern::make(int a, int b, int mode, int periods, int division, int shift, bool largeIsA) {
     assert(a > 0 && b > 0 && periods > 0 && division > 0);
+    // Without asserts, bad input still gives a pattern that divides by nothing.
+    if (a < 1) a = 1;
+    if (b < 1) b = 1;
+    if (periods < 1) periods = 1;
+    if (division < 1) division = 1;
     Pattern p;
     const int r = gcdInt(a, b);
     p.a = a / r;
@@ -102,9 +97,16 @@ Pattern Pattern::fromGenerator(double g, int depth, int mode, int periods) {
         else             { a0 += b0; bLen -= aLen; }
     }
     Pattern p = make(a0, b0, mode, periods);
-    // Sizes of the two steps in periods, at the generator given.
-    const double sizeA = p.b * g - p.gb;
-    const double sizeB = p.ga - p.a * g;
+    // Sizes of the two steps in periods, at the generator given. At an
+    // exactly equalized generator they differ by rounding only; the nudge
+    // of the walk decides then.
+    double sizeA = p.b * g - p.gb;
+    double sizeB = p.ga - p.a * g;
+    const double difference = sizeA - sizeB;
+    if (difference < 1e-9 && difference > -1e-9) {
+        sizeA = p.b * sg - p.gb;
+        sizeB = p.ga - p.a * sg;
+    }
     p.largeIsA = sizeA > sizeB;
     return p;
 }

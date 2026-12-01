@@ -48,7 +48,9 @@ struct EdoMos {
     int periodSteps = 0;       // the period in EDO steps
     int generatorSteps = 0;    // the lattice generator in EDO steps
 
-    // mode < 0 takes the neutral mode, the one without accidentals.
+    // mode < 0 takes the neutral mode, the one without accidentals; a
+    // mode beyond the notes of a period is not valid. Check `valid`: the
+    // other members are only meaningful then.
     static EdoMos make(int N, int nL, int ns, int L, int s, int mode = -1);
 
     int periods() const { return pattern.periods; }
@@ -72,8 +74,10 @@ struct EdoMos {
     // Every spelling that is equal to address() in the first three.
     std::vector<Address> spellings(Vector2i node) const;
     Vector2i node(const Address& address) const;
-    // "^C♯", "v3♭": arrows, then the degree as a letter (C is degree 0)
-    // or a 1-based number, then the accidentals.
+    // "^C♯", "v3♭": arrows, then the degree, then the accidentals. The
+    // degree is a 1-based number, or with letters a letter of the first n,
+    // C for degree 0; scales of fewer than 3 or more than 26 notes keep
+    // numbers.
     std::string label(const Address& address, bool letters) const;
 
     Group group(int pitchClass) const;

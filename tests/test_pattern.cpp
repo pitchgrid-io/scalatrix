@@ -97,6 +97,22 @@ TEST_CASE("Pattern: lattice vectors", "[pattern]") {
     CHECK(four.equave() == Vector2i(0, 4));
 }
 
+TEST_CASE("Pattern: the scale generator of a long path", "[pattern]") {
+    struct Pair { int a, b; };
+    for (const Pair& c : {Pair {1, 66}, Pair {1, 100}, Pair {70, 1}, Pair {34, 55}, Pair {89, 55}, Pair {1, 30}, Pair {30, 1}}) {
+        INFO(c.a << "," << c.b);
+        const Pattern p = Pattern::make(c.a, c.b);
+        REQUIRE(p.ga * p.b - p.gb * p.a == 1);
+        REQUIRE(p.ga >= 1);
+        REQUIRE(p.ga <= p.a);
+        // The Stern-Brocot walk of MOS gives the same vector.
+        const double g = generatorFor(p, 0.5);
+        const MOS mos = MOS::fromParams(c.a, c.b, 0, 1.0, g);
+        REQUIRE(p.ga == mos.v_gen.x);
+        REQUIRE(p.gb == mos.v_gen.y);
+    }
+}
+
 TEST_CASE("Pattern: a divided generator keeps the scale on its own lattice", "[pattern]") {
     // Diatonic on the lattice of half a fifth: the scale generator is two
     // lattice generators.
@@ -140,6 +156,29 @@ TEST_CASE("Pattern::fromGenerator is the Stern-Brocot walk of MOS::fromG", "[pat
         }
     }
     REQUIRE(compared > 3000);
+
+    // At an exactly equalized generator the two steps are equal. The
+    // orientation is then the one just past it, on the side the walk is
+    // nudged to; it does not depend on rounding.
+    int exact = 0;
+    for (int den = 2; den <= 24; ++den) {
+        for (int num = 1; num < den; ++num) {
+            const double g = static_cast<double>(num) / den;
+            const double nudged = g + (g < 0.5 ? 1e-6 : -1e-6);
+            for (int depth = 0; depth <= 7; ++depth) {
+                const Pattern at = Pattern::fromGenerator(g, depth);
+                const Pattern beside = Pattern::fromGenerator(nudged, depth);
+                const MOS mos = MOS::fromG(depth, 0, g, 1.0);
+                REQUIRE(at.a == mos.a);
+                REQUIRE(at.b == mos.b);
+                REQUIRE(at.a == beside.a);
+                REQUIRE(at.b == beside.b);
+                REQUIRE(at.largeIsA == beside.largeIsA);
+                ++exact;
+            }
+        }
+    }
+    REQUIRE(exact > 2000);
 }
 
 TEST_CASE("Strip::walk is the lattice in the band, in pitch order", "[pattern][strip]") {

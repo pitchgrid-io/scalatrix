@@ -5,6 +5,7 @@
 #include "scalatrix/edo.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <numeric>
 #include <set>
@@ -154,10 +155,11 @@ TEST_CASE("EdoMos: every row of every EDO up to 53", "[edo]") {
             // The lattice reaches every EDO step, and every node has a
             // spelling that names its own pitch and leads back to it.
             std::set<int> reached;
-            for (int i = 0; i < e.periodSteps; ++i) {
-                for (int j = 0; j < e.periods(); ++j) {
+            for (int i = -e.periodSteps; i < 2 * e.periodSteps; ++i) {
+                for (int j = -1; j <= e.periods(); ++j) {
                     const Vector2i node(i, j);
-                    reached.insert(e.pitchClass(node));
+                    if (i >= 0 && i < e.periodSteps && j >= 0 && j < e.periods())
+                        reached.insert(e.pitchClass(node));
                     const Address a = e.address(node);
                     REQUIRE(e.node(a) == node);
                     Address base = a;
@@ -179,15 +181,20 @@ TEST_CASE("EdoMos: every row of every EDO up to 53", "[edo]") {
 
             // Colour groups: the scale, L-1 groups inside the large
             // steps, s-1 inside the small ones; together every EDO step.
+            // A collapsed scale has two notes on one step, so its own group
+            // is smaller than its number of notes.
             const std::map<Group, int> groups = groupCounts(e);
-            if (e.kind != EdoMos::Collapsed) {
+            for (const auto& [group, count] : groups) {
+                REQUIRE(count == group.size);
+                if (group.kind == Group::InLarge) REQUIRE(count == e.nL);
+                if (group.kind == Group::InSmall) REQUIRE(count == e.ns);
+            }
+            if (e.kind == EdoMos::Collapsed) {
+                REQUIRE(groups.size() == static_cast<size_t>(e.L));
+                REQUIRE(groups.begin()->second == e.nL);
+            } else {
                 REQUIRE(groups.size() == static_cast<size_t>(1 + (e.L - 1) + (e.s - 1)));
-                for (const auto& [group, count] : groups) {
-                    REQUIRE(count == group.size);
-                    if (group.kind == Group::OnScale) REQUIRE(count == e.nL + e.ns);
-                    if (group.kind == Group::InLarge) REQUIRE(count == e.nL);
-                    if (group.kind == Group::InSmall) REQUIRE(count == e.ns);
-                }
+                REQUIRE(groups.begin()->second == e.nL + e.ns);
             }
 
             // The band of every EDO step, walked: step n has pitch n.
@@ -340,4 +347,96 @@ TEST_CASE("edosForMos lists the same rows as mosInEdo", "[edo]") {
         for (const EdoMos& o : mosInEdo(N))
             total += o.nL == 5 && o.ns == 2;
     CHECK(total == static_cast<int>(dia.size()));
+}
+
+TEST_CASE("EdoMos: every mode", "[edo][modes]") {
+    int checked = 0;
+    for (int N = 5; N <= 24; ++N) {
+        for (const EdoMos& neutral : mosInEdo(N)) {
+            const int n0 = neutral.pattern.notesPerPeriod();
+            for (int mode = 0; mode < n0; ++mode) {
+                INFO(N << "EDO " << neutral.nL << "L" << neutral.ns << "s " << neutral.L << ":" << neutral.s << " mode " << mode);
+                const EdoMos e = EdoMos::make(N, neutral.nL, neutral.ns, neutral.L, neutral.s, mode);
+                REQUIRE(e.valid);
+                REQUIRE(e.pattern.mode == mode);
+                const std::vector<int> scale = e.scalePitches();
+                REQUIRE(scale.front() == 0);
+                int largeSteps = 0;
+                for (size_t i = 0; i < scale.size(); ++i) {
+                    const int step = (i + 1 < scale.size() ? scale[i + 1] : N) - scale[i];
+                    REQUIRE((step == e.L || step == e.s));
+                    largeSteps += step == e.L;
+                }
+                if (e.L != e.s) REQUIRE(largeSteps == e.nL);
+                for (const auto& [group, count] : groupCounts(e))
+                    REQUIRE(count == group.size);
+                // The notes of the mode are in the scale and carry no arrow.
+                for (int c = -mode; c < n0 - mode; ++c) {
+                    const Address a = e.address({c * e.division(), 0});
+                    REQUIRE(a.ups == 0);
+                    REQUIRE(a.inScale);
+                }
+                ++checked;
+            }
+            CHECK_FALSE(EdoMos::make(N, neutral.nL, neutral.ns, neutral.L, neutral.s, n0).valid);
+        }
+    }
+    REQUIRE(checked > 10000);
+}
+
+TEST_CASE("EdoMos: a spelling has the fewest signs, however far the node", "[edo][labels]") {
+    const EdoMos e = EdoMos::make(53, 5, 2, 9, 4);
+    REQUIRE(e.valid);
+    const Vector2i u = e.up();
+    for (int x : {-3000, -700, -649, 0, 649, 700, 3000}) {
+        INFO("node " << x);
+        const Vector2i node(x, 0);
+        const Address a = e.address(node);
+        REQUIRE(e.node(a) == node);
+        // Every spelling with up to 6000 arrows, by brute force.
+        int fewest = -1;
+        for (int ups = -6000; ups <= 6000; ++ups) {
+            const Vector2i base(node.x - ups * u.x, node.y - ups * u.y);
+            const int signs = std::abs(e.pattern.address(base).alter) + std::abs(ups);
+            if (fewest < 0 || signs < fewest) fewest = signs;
+        }
+        REQUIRE(std::abs(a.alter) + std::abs(a.ups) == fewest);
+    }
+}
+
+TEST_CASE("EdoMos: labels as numbers, and scales with other note counts", "[edo][labels]") {
+    // LsLsLsLs in 12EDO: eight numbered degrees over four periods.
+    CHECK(joined(labels(EdoMos::make(12, 4, 4, 2, 1), false), 12)
+          == "1 2 2♯ 3 4 4♯ 5 6 6♯ 7 8 8♯");
+    // Two notes: no letters.
+    const EdoMos two = EdoMos::make(12, 1, 1, 7, 5);
+    REQUIRE(two.valid);
+    CHECK(two.label(two.address({0, 0}), true) == "1");
+    CHECK(two.label(two.address({0, 1}), true) == "1");
+    Address down;
+    down.degree = 1;
+    down.alter = -1;
+    down.ups = -2;
+    CHECK(two.label(down, false) == "vv2♭");
+    // Seven notes: C is the root.
+    const EdoMos dia = EdoMos::make(12, 5, 2, 2, 1);
+    CHECK(dia.label(dia.address({0, 0}), true) == "C");
+    CHECK(dia.label(dia.address({0, 0}), false) == "1");
+}
+
+TEST_CASE("EdoMos: a long path, and an invalid row", "[edo]") {
+    // 1L70s has a Stern-Brocot depth of 69.
+    const EdoMos deep = EdoMos::make(72, 1, 70, 2, 1);
+    REQUIRE(deep.valid);
+    CHECK(deep.depth == 69);
+    CHECK(deep.pitch(deep.pattern.largeStep()) == 2);
+    CHECK(deep.pitch(deep.pattern.smallStep()) == 1);
+    CHECK(deep.pitch(deep.up()) == 1);
+
+    const EdoMos none = EdoMos::make(12, 5, 2, 3, 1);
+    REQUIRE_FALSE(none.valid);
+    CHECK(none.up() == Vector2i(0, 0));
+    CHECK(none.pitchClass({3, 1}) == 0);
+    CHECK(none.spellings({3, 1}).empty());
+    CHECK(none.group(5).size == 0);
 }

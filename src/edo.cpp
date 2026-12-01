@@ -96,6 +96,8 @@ EdoMos EdoMos::make(int N, int nL, int ns, int L, int s, int mode) {
 
     p.division = k;
     p.shift = m;
+    if (mode >= p.a + p.b)
+        return out;   // a mode is 0 … notes per period - 1
     p.mode = mode < 0 ? p.neutralMode() : mode;
     out.pattern = p;
     out.depth = pathDepth(p.a, p.b);
@@ -117,6 +119,7 @@ int EdoMos::pitch(Vector2i node) const {
 }
 
 int EdoMos::pitchClass(Vector2i node) const {
+    if (!valid) return 0;
     return floorMod(pitch(node), N);
 }
 
@@ -125,6 +128,7 @@ Vector2i EdoMos::comma() const {
 }
 
 Vector2i EdoMos::up() const {
+    if (!valid) return {0, 0};
     const int p = periodSteps;
     int i = 0;
     while (i < p && floorMod(i * generatorSteps, p) != floorMod(1, p))
@@ -135,25 +139,30 @@ Vector2i EdoMos::up() const {
 }
 
 std::vector<Address> EdoMos::spellings(Vector2i node) const {
-    const Vector2i u = up();
     std::vector<Address> best;
+    if (!valid) return best;
+    const Vector2i u = up();
     Cost bestCost {0, 0, 0};
-    // p ups are a whole period plus commas, so a wider search only
-    // repeats spellings with more arrows.
-    for (int ups = -periodSteps; ups <= periodSteps; ++ups) {
-        const Vector2i base(node.x - ups * u.x, node.y - ups * u.y);
-        if (!pattern.onScaleLattice(base))
-            continue;
-        Address a = pattern.address(base);
-        a.ups = ups;
-        a.inScale = a.inScale && ups == 0;
-        const Cost c = costOf(a);
-        if (best.empty() || c < bestCost) {
-            best.clear();
-            bestCost = c;
+    // By growing number of arrows. A spelling has at least as many signs
+    // as arrows, so the search ends once the arrows alone exceed the best.
+    for (int arrows = 0; best.empty() || arrows <= bestCost.signs; ++arrows) {
+        for (int sign = 1; sign >= -1; sign -= 2) {
+            if (arrows == 0 && sign < 0) continue;
+            const int ups = sign * arrows;
+            const Vector2i base(node.x - ups * u.x, node.y - ups * u.y);
+            if (!pattern.onScaleLattice(base))
+                continue;
+            Address a = pattern.address(base);
+            a.ups = ups;
+            a.inScale = a.inScale && ups == 0;
+            const Cost c = costOf(a);
+            if (best.empty() || c < bestCost) {
+                best.clear();
+                bestCost = c;
+            }
+            if (c == bestCost)
+                best.push_back(a);
         }
-        if (c == bestCost)
-            best.push_back(a);
     }
     // Among equal costs: first the spellings whose letter lies below the
     // node in pitch, then the nearer letter, then the fewer arrows.
@@ -187,7 +196,7 @@ std::string EdoMos::label(const Address& address, bool letters) const {
     for (int i = 0; i < -address.ups; ++i) out += "v";
     const int n = pattern.notesPerEquave();
     const int degree = address.period * pattern.notesPerPeriod() + address.degree;
-    if (letters)
+    if (letters && n >= 3 && n <= 26)
         out += std::string(1, static_cast<char>('A' + (degree + 2) % n));
     else
         out += std::to_string(degree + 1);
@@ -215,7 +224,13 @@ Group EdoMos::group(int pitchClass) const {
     const int x = floorMod(pitchClass, periodSteps);
     const std::vector<int> pitches = scalePitches();   // the first n0 are period 0
     Group out;
-    out.size = pattern.notesPerEquave();
+    if (!valid) return out;
+    // The EDO steps the scale takes: fewer than its notes when s is 0.
+    for (int degree = 0; degree < n0; ++degree) {
+        const int next = degree + 1 < n0 ? pitches[static_cast<size_t>(degree + 1)] : periodSteps;
+        if (next != pitches[static_cast<size_t>(degree)])
+            out.size += pattern.periods;
+    }
     for (int degree = 0; degree < n0; ++degree) {
         const int low = pitches[static_cast<size_t>(degree)];
         const int high = degree + 1 < n0 ? pitches[static_cast<size_t>(degree + 1)] : periodSteps;
